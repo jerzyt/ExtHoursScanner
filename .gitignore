@@ -1,4 +1,5 @@
 ClaudeFiles/
 __pycache__/
+snapshots/
 *.log
 *.log.*

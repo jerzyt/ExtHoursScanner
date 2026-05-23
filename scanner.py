@@ -32,7 +32,7 @@ class Quote:
     bid:          Optional[float] = None
     ask:          Optional[float] = None
     last:         Optional[float] = None
-    volume:       Optional[float] = None   # shares (ext hours)
+    volume:       Optional[float] = None
     prev_close:   Optional[float] = None
     is_future:    bool = False
 
@@ -90,21 +90,22 @@ class IBKRScanner(EWrapper, EClient):
         EClient.__init__(self, self)
 
         self._lock         = threading.Lock()
-        self._quotes: dict[int, Quote] = {}     # req_id -> Quote
-        self._req_map: dict[str, int] = {}       # symbol -> req_id
+        self._quotes: dict[int, Quote] = {}
+        self._req_map: dict[str, int] = {}
         self._next_req_id  = 1000
         self._connected    = threading.Event()
         self._req_id_ready = threading.Event()
 
     # ---- Connection ----------------------------------------
 
-    def connect_and_run(self):
-        self.connect(config.IBKR_HOST, config.IBKR_PORT, config.IBKR_CLIENT_ID)
+    def connect_and_run(self, port: int = None):
+        p = port if port is not None else config.IBKR_PORT
+        self.connect(config.IBKR_HOST, p, config.IBKR_CLIENT_ID)
         thread = threading.Thread(target=self.run, daemon=True)
         thread.start()
         if not self._connected.wait(timeout=10):
             raise ConnectionError("Timed out connecting to IBKR. Is TWS/Gateway running?")
-        log.info("Connected to IBKR.")
+        log.info(f"Connected to IBKR on port {p}.")
 
     def nextValidId(self, orderId: int):
         self._next_req_id = orderId
@@ -112,7 +113,6 @@ class IBKRScanner(EWrapper, EClient):
         self._req_id_ready.set()
 
     def error(self, reqId, errorTime, errorCode, errorString, advancedOrderRejectJson="", extraInfo=""):
-        # 2104/2106/2158 are informational market data farm messages, not errors
         if errorCode in (2104, 2106, 2158, 2119):
             return
         log.warning(f"IBKR error [{errorTime}] reqId={reqId}: {errorString}")
@@ -124,7 +124,6 @@ class IBKRScanner(EWrapper, EClient):
             q = self._quotes.get(reqId)
             if not q:
                 return
-            # TickType refs: 1=bid, 2=ask, 4=last, 9=close(prev)
             if tickType == 1 and price > 0:
                 q.bid = price
             elif tickType == 2 and price > 0:
@@ -139,7 +138,6 @@ class IBKRScanner(EWrapper, EClient):
             q = self._quotes.get(reqId)
             if not q:
                 return
-            # TickType 8 = volume (shares today incl ext hours)
             if tickType == 8 and size >= 0:
                 q.volume = float(size)
 
@@ -166,7 +164,7 @@ class IBKRScanner(EWrapper, EClient):
         c.secType  = "FUT"
         c.exchange = exchange
         c.currency = currency
-        c.lastTradeDateOrContractMonth = ""  # empty = front month
+        c.lastTradeDateOrContractMonth = ""
         return c
 
     # ---- Subscription management ---------------------------
@@ -177,19 +175,16 @@ class IBKRScanner(EWrapper, EClient):
         with self._lock:
             self._quotes[rid] = Quote(symbol=symbol, description=description, is_future=is_future)
             self._req_map[symbol] = rid
-        # genericTickList "233" includes RT volume; empty string for futures
         generic = "233" if not is_future else ""
         self.reqMktData(rid, contract, generic, False, False, [])
         return rid
 
     def subscribe_stocks_batched(self, symbols: list[str]):
-        """Subscribe to S&P 500 stocks in batches to respect IBKR rate limits."""
         for i in range(0, len(symbols), config.IBKR_BATCH_SIZE):
             batch = symbols[i : i + config.IBKR_BATCH_SIZE]
             for sym in batch:
                 self.subscribe(self._stock_contract(sym), sym)
-            log.info(f"Subscribed batch {i//config.IBKR_BATCH_SIZE + 1} "
-                     f"({len(batch)} symbols)")
+            log.info(f"Subscribed batch {i//config.IBKR_BATCH_SIZE + 1} ({len(batch)} symbols)")
             if i + config.IBKR_BATCH_SIZE < len(symbols):
                 time.sleep(config.IBKR_BATCH_DELAY_SEC)
 
@@ -235,10 +230,7 @@ def fetch_sp500_symbols() -> list[str]:
     tables = pd.read_html(resp.text)
     df = tables[0]
     symbols = df["Symbol"].tolist()
-    # IBKR uses '.' not '-' for some symbols (e.g. BRK.B not BRK-B)
     symbols = [s.replace("-", ".") for s in symbols]
-    # Filter out anything above MIN_PRICE — can't do it here without
-    # prices, but filter obvious non-starters (e.g. very long tickers)
     symbols = [s for s in symbols if len(s) <= 5]
     log.info(f"Loaded {len(symbols)} S&P 500 symbols.")
     return symbols

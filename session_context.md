@@ -1,8 +1,8 @@
 # Session Context -- Extended Hours Liquidity Scanner
 
-Last updated: 2026-05-22
+Last updated: 2026-05-23
 Repo location: PineScripts/ExtHoursScanner/   (or a sibling repo -- TBD)
-Current version: 1.1.0
+Current version: 1.2.0
 
 ---
 
@@ -49,6 +49,37 @@ Logs are written to scanner.log via RotatingFileHandler.
 Max size: 1 MB with 1 backup (scanner.log.1). Nothing is written to stdout,
 so the Rich dashboard is never interrupted. To monitor live: tail -f scanner.log
 
+### Keyboard controls (top-style)
+Handled by a background thread using Unix raw-mode terminal input.
+State shared via DashboardState dataclass (thread-safe for scalar writes).
+
+  s / S     cycle sort column forward / backward
+  n / p     next / previous page
+  + / -     increase / decrease refresh rate
+  c         toggle CSV snapshot on/off
+  q / ^C    quit
+
+Sort columns: Liq. Score, Dol. Vol, Volume, Spread %, Chg %, Symbol, Last
+Active sort column is indicated by ▼/▲ in the column header.
+
+### Paging
+All filtered/sorted stocks are paginated at TOP_N_STOCKS rows per page.
+Page count is shown in both the divider bar and footer. Page resets to 0
+on sort change or if data shrinks below the current page offset.
+
+### Refresh rates
+Selectable via +/- keys: 5, 10, 15, 30, 60, 120, 300 seconds.
+Visual refresh remains 1 Hz regardless.
+
+### CSV snapshots
+Written to snapshots/YYYYMMDD_HHMMSS.csv each re-rank cycle when enabled.
+Columns: symbol, last, bid, ask, spread_abs, spread_pct, volume,
+         dollar_volume, change_pct, liquidity_score, timestamp
+Toggle with 'c' key; last saved filename shown briefly in footer.
+
+### Port selection
+--port CLI argument overrides config.IBKR_PORT at runtime. Logged on connect.
+
 ---
 
 ## IBKR Port Reference
@@ -68,12 +99,13 @@ so the Rich dashboard is never interrupted. To monitor live: tail -f scanner.log
 |--------------------|--------------------------------------|
 | main.py            | Entry point; live/demo mode switch   |
 | scanner.py         | IBKR API client; quote cache; SP500  |
-| dashboard.py       | Rich terminal UI; table builders     |
+| dashboard.py       | Rich terminal UI; keyboard; CSV      |
 | config.py          | All tunable constants                |
 | requirements.txt   | Python dependencies                  |
 | README.md          | GitHub documentation                 |
 | CHANGELOG.md       | Version history                      |
 | session_context.md | This file                            |
+| snapshots/         | CSV snapshot output directory        |
 
 ---
 
@@ -97,6 +129,7 @@ so the Rich dashboard is never interrupted. To monitor live: tail -f scanner.log
 - Volume reported by IBKR tickSize(8) is cumulative for the day including
   regular hours -- there is no native "extended hours only" volume field.
   Consider tracking delta between refresh cycles for a purer ext-hours figure.
+- Keyboard input thread uses Unix raw-mode (termios/tty). Windows not supported.
 
 ---
 
@@ -105,8 +138,9 @@ so the Rich dashboard is never interrupted. To monitor live: tail -f scanner.log
 - S&P 500 list scraped from Wikipedia; may lag index changes by a day or two.
 - Extended hours data requires IBKR "outside RTH" data subscription.
 - MCL (Micro Crude) sometimes has very wide spreads outside Globex core hours.
-- Volume reported by IBKR tickSize(8) is cumulative for the day including
-  regular hours -- there is no native "extended hours only" volume field.
+- Volume reported by IBKR tickSize(8) is cumulative for the day.
+- Keyboard controls: cross-platform. Uses msvcrt on Windows (Git Bash/cmd/PowerShell),
+  termios/tty on Unix. Does not work when stdout is redirected.
 
 ---
 
@@ -114,8 +148,7 @@ so the Rich dashboard is never interrupted. To monitor live: tail -f scanner.log
 
 - Per-cycle volume delta tracking (ext-hours-only volume rather than day total)
 - Alert/highlight when a symbol's liquidity score crosses a configurable threshold
-- CSV logging of top-N snapshots each refresh cycle for post-session analysis
 - Add options flow data (put/call ratio, unusual options activity) as a column
 - Configurable watchlist mode alongside the S&P 500 scan
-- Keyboard controls: pause, sort by different column, filter by sector
 - Persist session snapshots to SQLite for historical liquidity comparison
+- Windows: Rich Live screen mode rendering in Git Bash (MinTTY) -- verify TERM is set

@@ -4,6 +4,7 @@
 # Usage:
 #   python main.py              # live mode (connects to IBKR)
 #   python main.py --demo       # demo mode (random data, no IBKR needed)
+#   python main.py --port 7496  # override default port
 
 import argparse
 import logging
@@ -15,7 +16,7 @@ import time
 
 import config
 from scanner import IBKRScanner, Quote, fetch_sp500_symbols, current_session
-from dashboard import run_dashboard
+from dashboard import run_dashboard, DashboardState
 
 _log_handler = logging.handlers.RotatingFileHandler(
     "scanner.log",
@@ -70,7 +71,6 @@ class DemoScanner:
         self._running = False
 
     def start(self):
-        # Build initial quotes
         for sym in DEMO_SYMBOLS:
             self._quotes.append(_demo_quote(sym))
         for sym, _, _, desc in config.MICRO_FUTURES:
@@ -85,7 +85,6 @@ class DemoScanner:
     def _update_loop(self):
         while self._running:
             for q in self._quotes:
-                # Wiggle prices slightly each cycle
                 drift = random.uniform(-0.003, 0.003)
                 if q.bid:
                     q.bid  = round(q.bid  * (1 + drift), 2)
@@ -105,25 +104,23 @@ class DemoScanner:
 # Live mode
 # -----------------------------------------------------------
 
-def run_live():
-    log.info("Starting Extended Hours Liquidity Scanner (live mode).")
+def run_live(port: int):
+    log.info(f"Starting Extended Hours Liquidity Scanner (live mode, port {port}).")
 
     scanner = IBKRScanner()
     try:
-        scanner.connect_and_run()
+        scanner.connect_and_run(port=port)
     except ConnectionError as e:
         log.error(str(e))
         log.error("Check that TWS or IB Gateway is running and API connections are enabled.")
         sys.exit(1)
 
-    # Fetch S&P 500 symbol list
     try:
         symbols = fetch_sp500_symbols()
     except Exception as e:
         log.error(f"Failed to fetch S&P 500 symbols: {e}")
         sys.exit(1)
 
-    # Subscribe in background so dashboard starts immediately
     def subscribe():
         scanner.subscribe_futures()
         scanner.subscribe_stocks_batched(symbols)
@@ -132,8 +129,9 @@ def run_live():
     sub_thread = threading.Thread(target=subscribe, daemon=True)
     sub_thread.start()
 
+    state = DashboardState()
     try:
-        run_dashboard(scanner)
+        run_dashboard(scanner, state)
     except KeyboardInterrupt:
         log.info("Shutting down.")
     finally:
@@ -152,20 +150,28 @@ def main():
         action="store_true",
         help="Run in demo mode with synthetic data (no IBKR connection required)",
     )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=config.IBKR_PORT,
+        help=f"IBKR TWS/Gateway port (default: {config.IBKR_PORT}). "
+             "Common: 7497=TWS paper, 7496=TWS live, 4002=Gateway paper, 4001=Gateway live",
+    )
     args = parser.parse_args()
 
     if args.demo:
         log.info("Starting in DEMO mode (synthetic data).")
         scanner = DemoScanner()
         scanner.start()
+        state = DashboardState()
         try:
-            run_dashboard(scanner)
+            run_dashboard(scanner, state)
         except KeyboardInterrupt:
             log.info("Shutting down.")
         finally:
             scanner.cancel_all()
     else:
-        run_live()
+        run_live(port=args.port)
 
 
 if __name__ == "__main__":

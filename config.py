@@ -12,7 +12,7 @@ ET = ZoneInfo("America/New_York")
 # IBKR connection
 # -----------------------------------------------------------
 IBKR_HOST        = "127.0.0.1"
-IBKR_PORT        = 7498          # 7497 = TWS paper, 7496 = TWS live, 4002 = Gateway paper
+IBKR_PORT        = 7497          # 7497 = TWS paper, 7496 = TWS live, 4002 = Gateway paper
 IBKR_CLIENT_ID   = 42
 
 # -----------------------------------------------------------
