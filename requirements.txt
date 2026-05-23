@@ -1,0 +1,5 @@
+ibapi>=10.19.2
+rich>=13.0.0
+pandas>=2.0.0
+requests>=2.31.0
+lxml>=4.9.0
